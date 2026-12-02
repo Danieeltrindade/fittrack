@@ -136,17 +136,17 @@ const sql = q => T.sql(q);
   ok('T19 importar: JSON inválido recusado e dados intactos', /não foi alterado|não foram alterados/i.test(await txt(p, '#sheet')) && await q1(`select count(*) from public.foods where user_id='${uid}'`) === 1);
   await click(p, 'close'); await click(p, 'imp'); await p.fill('#tx', JSON.stringify({ ...imp, weightHistory: [{ id: 'x', date: today(), weight: -3 }] })); await click(p, 'impok');
   ok('T19 importar: valor inválido recusado e dados intactos', /Importação falhou/.test(await txt(p, '#sheet')) && await q1(`select count(*) from public.foods where user_id='${uid}'`) === 1);
-  await click(p, 'close'); await click(p, 'imp'); await p.fill('#tx', JSON.stringify(imp)); await click(p, 'impok');
+  await click(p, 'close'); await click(p, 'imp'); await click(p, 'impmode', 'replace'); await p.fill('#tx', JSON.stringify(imp)); await click(p, 'impok');
   ok('T19 importar: pede confirmação mostrando o resumo', /Substituir os dados da conta/.test(await txt(p, '#sheet')) && /1\s*treinos|treinos/.test(await txt(p, '#sheet')));
   await click(p, 'impcancel');
   ok('T19 importar: cancelar não altera nada', await q1(`select count(*) from public.foods where user_id='${uid}'`) === 1);
-  await click(p, 'imp'); await p.fill('#tx', JSON.stringify(imp)); await click(p, 'impok'); await click(p, 'impgo');
+  await click(p, 'imp'); await click(p, 'impmode', 'replace'); await p.fill('#tx', JSON.stringify(imp)); await click(p, 'impok'); await click(p, 'impgo');
   await p.waitForFunction(() => !document.body.classList.contains('busy') && !document.querySelector('#ov.open'), null, { timeout: 8000 }); await p.waitForTimeout(200);
   const dbw = (await sql(`select name from public.workouts where user_id='${uid}'`)), dbs = await q1(`select count(*) from public.workout_sessions where user_id='${uid}' and workout_id is not null`);
   ok('T19 importar: dados da conta substituídos (treino, sessão ligada, peso) e antigos removidos', dbw.length === 1 && dbw[0].name === 'Importado' && dbs === 1 && await q1(`select count(*) from public.foods where user_id='${uid}'`) === 0 && await q1(`select count(*) from public.hydration where user_id='${uid}'`) === 0);
   ok('T19 importar: a tela já mostra os dados importados', await p.evaluate(() => DB.workouts.length === 1 && DB.workouts[0].name === 'Importado' && DB.profile.calorieGoal === 2500));
   ok('T19 importar: aparência da conta preservada (arquivo sem aparência)', (await sql(`select theme from public.profiles where user_id='${uid}'`))[0].theme === 'light');
-  ok('T19 reimportar o mesmo arquivo não duplica', await (async () => { await click(p, 'imp'); await p.fill('#tx', JSON.stringify(imp)); await click(p, 'impok'); await click(p, 'impgo'); await p.waitForFunction(() => !document.body.classList.contains('busy') && !document.querySelector('#ov.open'), null, { timeout: 8000 }); return await q1(`select count(*) from public.workouts where user_id='${uid}'`) === 1 && await q1(`select count(*) from public.session_sets where user_id='${uid}'`) === 1; })());
+  ok('T19 reimportar o mesmo arquivo não duplica', await (async () => { await click(p, 'imp'); await click(p, 'impmode', 'replace'); await p.fill('#tx', JSON.stringify(imp)); await click(p, 'impok'); await click(p, 'impgo'); await p.waitForFunction(() => !document.body.classList.contains('busy') && !document.querySelector('#ov.open'), null, { timeout: 8000 }); return await q1(`select count(*) from public.workouts where user_id='${uid}'`) === 1 && await q1(`select count(*) from public.session_sets where user_id='${uid}'`) === 1; })());
 
   // ---- apagar dados da conta
   await click(p, 'wipe'); await click(p, 'wipeok'); await p.waitForFunction(() => !document.body.classList.contains('busy') && !document.querySelector('#ov.open'), null, { timeout: 8000 });

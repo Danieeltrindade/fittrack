@@ -152,7 +152,7 @@ const files = async () => (await L.call('GET', '/__test/files')).map(x => x.repl
   const c0 = JSON.stringify(await cnt());
   await click(p, 'wipe'); await click(p, 'wipeok'); await waitIdle(p); await p.waitForTimeout(300);
   ok('T11 apagar a conta limpa dados e deixa o Storage sem órfãos', await q1(`select count(*) from public.meal_items where user_id='${uid}'`) === 0);
-  await click(p, 'imp'); await p.fill('#tx', raw); await click(p, 'impok'); await p.waitForTimeout(300); await click(p, 'impgo'); await waitIdle(p); await p.waitForTimeout(800);
+  await click(p, 'imp'); await click(p, 'impmode', 'replace'); await p.fill('#tx', raw); await click(p, 'impok'); await p.waitForTimeout(300); await click(p, 'impgo'); await waitIdle(p); await p.waitForTimeout(800);
   ok('T11 importar restaura refeições, refeições salvas, alimentos e sessões', JSON.stringify(await cnt()) === c0, [c0, await cnt()]);
   const ph = await sql(`select 'food' k, photo_path from public.foods where user_id='${uid}' and photo_path is not null union all select 'smeal', photo_path from public.saved_meals where user_id='${uid}' and photo_path is not null union all select 'meal', photo_path from public.meals where user_id='${uid}' and photo_path is not null`);
   const fl = await files();

@@ -164,6 +164,9 @@ Em falha: aparece a etapa que falhou, nada é marcado como concluído, o origina
 
 - **Exportar** gera um arquivo só com os **seus dados** (sem senha, token, chave, e-mail ou ID de conta).
 - **Importar** vale só **para a conta logada**: o arquivo é **validado por completo antes de tocar no banco**; arquivos com campos de identidade/credencial (`user_id`, `email`, `token`, `password`…) são **recusados**; mostra o resumo e **pede confirmação**; a troca é feita por uma função transacional (tudo ou nada) e conferida. Backups antigos (formato v1) também são aceitos.
+- **Dois modos na tela de importar.** **Adicionar** (padrão) acrescenta o que está no arquivo ao que você já tem: nada é apagado ou alterado, e importar o mesmo arquivo de novo não duplica (a confirmação mostra o que vai entrar e, depois, um aviso diz o que foi adicionado). **Substituir tudo** apaga a conta e coloca o conteúdo do arquivo (use para restaurar um backup completo; a confirmação continua vermelha).
+- **Arquivo parcial (“só adiciona”).** Um arquivo com `"importMode": "merge"` pode ter só algumas listas (por exemplo, só `meals`) e não precisa de `profile`. O app **nunca** o usa para substituir, mesmo que “Substituir tudo” esteja marcado. Credenciais e identidade continuam recusadas.
+- **Refeições do dia por arquivo.** `scripts/refeicoes-do-dia.py` monta esse arquivo a partir de uma lista simples (tipo da refeição, itens com quantidade e, opcionalmente, foto). Itens que estão na biblioteca de alimentos do backup usam os valores cadastrados; os demais levam valores informados (estimativas, marcadas no resumo que o script imprime). Veja o cabeçalho do script para o formato. Para corrigir uma refeição já importada, edite-a no app (reimportar com outro `id` criaria uma segunda).
 - A demonstração não tem exportar/importar: ela tem o próprio **“Restaurar dados fictícios”**.
 
 ---
