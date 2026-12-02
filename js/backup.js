@@ -1,7 +1,7 @@
 /* backup.js — exportar/importar arquivo .json da PRÓPRIA conta: validação completa antes de tocar no banco, confirmação,
    importação transacional (uma chamada = uma transação) e conferência. O arquivo nunca carrega senha, token, chave do
    Supabase nem identidade: a propriedade dos dados vem sempre da sessão logada, nunca do arquivo. */
-let PENDING = null;
+let PENDING = null, PENDING_MODE = 'merge', IMPMODE = 'merge';
 function validateBackup(text) {
   if (typeof text !== 'string' || !text.trim()) return { err: 'o arquivo está vazio' };
   let o; try { o = JSON.parse(text); } catch (e) { return { err: 'o conteúdo não é um JSON válido (arquivo corrompido ou de outro tipo)' }; }
@@ -11,6 +11,12 @@ function validateBackup(text) {
   const scan = (x, d) => { if (d > 8 || !x || typeof x !== 'object') return null; for (const k of Object.keys(x)) { if (FORBID.test(k)) return k; const r = scan(x[k], d + 1); if (r) return r; } return null; };
   const forb = scan(o, 0); if (forb) return { err: `o arquivo contém o campo "${forb}" (identificação de conta ou credencial), que não é permitido em backups do FitTrack` };
   if (o.schemaVersion !== undefined && !(Number.isInteger(o.schemaVersion) && o.schemaVersion >= 1 && o.schemaVersion <= SCHEMA_VERSION)) return { err: 'este backup é de uma versão mais nova do FitTrack' };
+  // arquivo PARCIAL (ex.: as refeições de um dia): só pode ser adicionado, nunca substitui a conta. Listas e perfil podem faltar.
+  if (o.importMode !== undefined && o.importMode !== 'merge') return { err: '"importMode" inválido (use "merge" ou deixe o campo de fora)' };
+  if (o.importMode === 'merge') {
+    for (const k of ['workouts', 'workoutHistory', 'foods', 'meals', 'weightHistory', 'hydration', 'savedMeals']) if (o[k] === undefined) o[k] = [];
+    if (o.profile === undefined) o.profile = { weight: 0, calorieGoal: 0, proteinGoal: 0 };
+  }
   const LONG = x => typeof x === 'string' ? x.length > 300 : Array.isArray(x) ? x.some(LONG) : isO(x) ? Object.keys(x).some(k => k !== 'description' && k !== 'notes' && LONG(x[k])) : false;
   if (['workouts', 'foods', 'meals', 'weightHistory', 'hydration', 'savedMeals'].some(q => Array.isArray(o[q]) && LONG(o[q]))) return { err: 'o arquivo contém textos longos demais em nomes ou campos (limite de 300 caracteres)' };
   const PH = 'photos'; const phKeys = isO(o[PH]) ? o[PH] : {};
@@ -82,7 +88,16 @@ function importFail(msg) {
 function stageImport(text, src) {
   if (Store.mode !== 'personal') { importFail('a importação só está disponível dentro de uma conta'); return; }
   const r = validateBackup(text); if (r.err) { importFail(r.err); return; }
-  PENDING = r.data; const o = r.data, kv = (n, l) => `<div><b>${n}</b><span>${l}</span></div>`;
+  const o = r.data, kv = (n, l) => `<div><b>${n}</b><span>${l}</span></div>`;
+  const mode = o.importMode === 'merge' ? 'merge' : IMPMODE; PENDING = o; PENDING_MODE = mode;
+  if (mode === 'merge') {
+    const dts = [...new Set(o.meals.map(m => m.date))].sort(), br = d => d.slice(8, 10) + '/' + d.slice(5, 7);
+    const days = !dts.length ? '' : dts.length === 1 ? ` (dia ${br(dts[0])})` : ` (de ${br(dts[0])} a ${br(dts[dts.length - 1])})`;
+    const kcal = Math.round(o.meals.reduce((s, m) => s + m.calories, 0)), prot = Math.round(o.meals.reduce((s, m) => s + m.protein, 0));
+    const cells = [[o.meals.length, 'refeições' + days], [o.meals.length ? kcal : 0, 'kcal nas refeições'], [o.meals.length ? prot : 0, 'g de proteína'], [o.foods.length, 'alimentos'], [o.workoutHistory.length, 'sessões'], [o.workouts.length, 'treinos'], [o.weightHistory.length, 'pesos'], [(o.hydration || []).length, 'registros de água'], [(o.savedMeals || []).length, 'refeições salvas']].filter(c => c[0] > 0);
+    modal(`${mTitle('Adicionar à sua conta?')}<p class="sub">O conteúdo de “${esc(src)}” será <b style="color:var(--ink)">acrescentado</b> à conta ${esc(Boot.email)}. Nada do que você já tem é apagado ou alterado. Se algum registro já tiver sido importado antes, ele é ignorado (não duplica).</p><div class="kv">${cells.map(c => kv(c[0], c[1])).join('')}</div><div class="row" style="margin-top:20px;gap:10px"><button class="btn s" style="flex:1" data-act="impcancel">Cancelar</button><button class="btn" style="flex:1" data-act="impgo">Adicionar</button></div>`);
+    return;
+  }
   modal(`${mTitle('Substituir os dados da conta?')}<p class="sub">Esta importação vai <b style="color:var(--ink)">substituir todos os dados da conta ${esc(Boot.email)}</b> pelo conteúdo de “${esc(src)}”. A troca é feita de uma vez só (tudo ou nada). Não dá para desfazer; exporte um backup antes se quiser guardar os dados atuais.</p><div class="kv">${kv(o.workouts.length, 'treinos')}${kv(o.workoutHistory.length, 'sessões')}${kv(o.meals.length, 'refeições')}${kv(o.foods.length, 'alimentos')}${kv(o.weightHistory.length, 'pesos')}${kv((o.hydration || []).length, 'registros de água')}</div><div class="row" style="margin-top:20px;gap:10px"><button class="btn s" style="flex:1" data-act="impcancel">Cancelar</button><button class="btn r" style="flex:1" data-act="impgo">Substituir dados</button></div>`);
 }
 const fi = document.createElement('input'); fi.type = 'file'; fi.accept = '.json,application/json'; fi.style.display = 'none'; document.body.append(fi);
@@ -93,33 +108,45 @@ fi.addEventListener('change', async () => {
   let t; try { t = await f.text(); } catch (e) { fi.value = ''; importFail('não foi possível ler o arquivo'); return; }
   fi.value = ''; stageImport(t, f.name);
 });
-on('imp', () => modal(`${mTitle('Importar dados')}<p class="sub" style="margin-bottom:14px">Escolha um backup .json exportado pelo FitTrack. Nada é alterado antes da sua confirmação.</p><button class="btn w" data-act="pick">Selecionar arquivo .json</button><label for="tx" style="margin-top:16px">Ou cole o conteúdo do backup</label><textarea id="tx" style="width:100%;height:120px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--ink);font:12px monospace"></textarea>${foot('impok', 'Verificar e importar')}`));
+const IMPDESC = { merge: 'Acrescenta o que está no arquivo ao que você já tem. Nada é apagado, e importar o mesmo arquivo de novo não duplica.', replace: 'Apaga tudo o que está na conta e coloca o conteúdo do arquivo. Use para restaurar um backup completo.' };
+on('imp', () => { IMPMODE = 'merge'; modal(`${mTitle('Importar dados')}<p class="sub" style="margin-bottom:14px">Escolha um arquivo .json do FitTrack. Nada é alterado antes da sua confirmação.</p><div class="seg full" role="radiogroup" aria-label="Como importar"><button role="radio" aria-checked="true" data-act="impmode" data-v="merge">Adicionar</button><button role="radio" aria-checked="false" data-act="impmode" data-v="replace">Substituir tudo</button></div><p class="sub" id="impdesc" style="margin:10px 0 14px">${IMPDESC.merge}</p><button class="btn w" data-act="pick">Selecionar arquivo .json</button><label for="tx" style="margin-top:16px">Ou cole o conteúdo do arquivo</label><textarea id="tx" style="width:100%;height:120px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--ink);font:12px monospace"></textarea>${foot('impok', 'Verificar e importar')}`); });
+on('impmode', (b, v) => {
+  IMPMODE = v === 'replace' ? 'replace' : 'merge';
+  document.querySelectorAll('[data-act="impmode"]').forEach(x => x.setAttribute('aria-checked', String(x.dataset.v === IMPMODE)));
+  const d = $('#impdesc'); if (d) d.textContent = IMPDESC[IMPMODE];
+});
 on('pick', () => fi.click());
 on('impok', () => stageImport($('#tx').value, 'texto colado'));
 on('impcancel', () => { PENDING = null; closeModal(); });
 on('impgo', async () => {
-  const o = PENDING; PENDING = null;
+  const o = PENDING, mode = PENDING_MODE; PENDING = null;
   if (!o) { closeModal(); return; }
   if (Store.mode !== 'personal') { closeModal(); return; }
-  const ep = Store.epoch;
-  modal(`${mTitle('Importando')}<div class="gload" role="status" aria-live="polite">${spin}<p>Gravando na sua conta…</p></div>`);
+  const ep = Store.epoch, before = { meals: DB.meals.length, foods: DB.foods.length, sessions: DB.workoutHistory.length, weights: DB.weightHistory.length, water: (DB.hydration || []).length, saved: (DB.savedMeals || []).length, workouts: DB.workouts.length };
+  modal(`${mTitle(mode === 'merge' ? 'Adicionando' : 'Importando')}<div class="gload" role="status" aria-live="polite">${spin}<p>Gravando na sua conta…</p></div>`);
   Store._busy(1);
   let made = [];
   try {
+    delete o.importMode;
     migrate(o);
     const oldRefs = [...Photos.usedRefs(DB)];
     // fotos do arquivo viram fotos NOVAS desta conta (pasta própria); se algo falhar, elas são removidas e nada muda
     const keys = Object.keys(o.photos || {});
     if (keys.length) { const mp = await Photos.importMap(o.photos); made = Object.values(mp); remapPhotos(o, mp); }
     delete o.photos;
-    let res; try { res = await CloudRepo.importBackup(o, 'replace'); } catch (e) { try { await Photos.remove(made); } catch (_) { } made = []; throw e; }
+    let res; try { res = await CloudRepo.importBackup(o, mode); } catch (e) { try { await Photos.remove(made); } catch (_) { } made = []; throw e; }
     if (ep !== Store.epoch) return;
-    made = [];
+    const sent = made; made = [];
     const want = Legacy.counts(o), diff = Object.keys(want).filter(k => Number(res[k] || 0) !== want[k]);
     await Store.reload();
-    await Photos.release(oldRefs, DB);      // fotos da conta que o arquivo não usa mais saem do armazenamento
+    // substituir: fotos da conta que o arquivo não usa mais saem do armazenamento.
+    // adicionar: fotos enviadas para registros que já existiam (ignorados) ficam sem uso e também saem.
+    await Photos.release(mode === 'replace' ? oldRefs : sent, DB);
     if (diff.length) { importFail('o banco confirmou menos itens que o arquivo (' + diff.join(', ') + '). Confira seus dados'); return; }
-    closeModal(); toast('Backup importado com sucesso');
+    closeModal();
+    if (mode === 'replace') { toast('Backup importado com sucesso'); return; }
+    const add = [[DB.meals.length - before.meals, 'refeição', 'refeições'], [DB.foods.length - before.foods, 'alimento', 'alimentos'], [DB.workoutHistory.length - before.sessions, 'sessão', 'sessões'], [DB.workouts.length - before.workouts, 'treino', 'treinos'], [DB.weightHistory.length - before.weights, 'peso', 'pesos'], [(DB.hydration || []).length - before.water, 'registro de água', 'registros de água'], [(DB.savedMeals || []).length - before.saved, 'refeição salva', 'refeições salvas']].filter(a => a[0] > 0);
+    toast(add.length ? 'Adicionado: ' + add.map(a => a[0] + ' ' + (a[0] === 1 ? a[1] : a[2])).join(', ') : 'Nada novo: esse arquivo já estava na conta', 5000);
   } catch (e) {
     if (ep !== Store.epoch) return;
     // se a resposta se perdeu, o banco pode ter gravado: relê para a tela refletir a verdade
